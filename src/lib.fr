@@ -1,18 +1,17 @@
-//! URL parsing and manipulation, as the url crate.
+//! URL parsing and manipulation.
 //!
 //! [`Url`] parses and serializes URLs following the
 //! [WHATWG URL Standard](https://url.spec.whatwg.org/), the way web
-//! browsers do (the implementation follows Go's net/url where the two
-//! agree). Its accessors return the parts of a URL (scheme, user name,
+//! browsers do. Its accessors return the parts of a URL (scheme, user name,
 //! host, port, path, query, fragment), its setters change them, and
 //! [`Url::join`] resolves a relative URL against it.
 //!
 //! The submodules [`form_urlencoded`] (`application/x-www-form-urlencoded`
-//! query strings) and [`percent_encoding`] are the crates of the same names.
+//! query strings) and [`percent_encoding`] handle form and percent encoding.
 //!
-//! Unlike the url crate, non-ASCII host names are rejected with
-//! [`ParseError::IdnaError`] (there are no IDNA tables), and a URL is sliced
-//! with [`Url::slice`] instead of indexing with a range of [`Position`]s.
+//! Non-ASCII host names are rejected with [`ParseError::IdnaError`] (there
+//! are no IDNA tables), and a URL is sliced with [`Url::slice`] using
+//! [`Position`] bounds.
 //!
 //! # Examples
 //!
@@ -38,6 +37,7 @@
 //!
 //! ```
 //! use std::borrow::Cow;
+//!
 //! use url::Url;
 //!
 //! let mut u = Url::parse("https://example.com/search?q=fero+lang&page=2").unwrap();
@@ -54,8 +54,6 @@
 pub mod form_urlencoded;
 pub mod percent_encoding;
 
-use percent_encoding::{AsciiSet, CONTROLS, encode_into};
-
 use std::{
     cmp::Ordering,
     fmt::{self, Debug, Display, Formatter},
@@ -63,6 +61,8 @@ use std::{
     net::{Ipv4Addr, Ipv6Addr},
     str::FromStr,
 };
+
+use percent_encoding::{AsciiSet, CONTROLS, encode_into};
 
 /// Errors that can occur during parsing.
 ///
@@ -134,6 +134,7 @@ impl Display for ParseError {
 ///
 /// ```
 /// use std::net::Ipv4Addr;
+///
 /// use url::{Host, Url};
 ///
 /// let u = Url::parse("http://192.168.0.1:8080/").unwrap();
@@ -170,6 +171,7 @@ impl Host<String> {
     ///
     /// ```
     /// use std::net::Ipv4Addr;
+    ///
     /// use url::{Host, ParseError};
     ///
     /// assert_eq!(Host::parse("Example.COM"), Ok(Host::Domain("example.com".to_string())));
@@ -741,6 +743,7 @@ impl Url {
     ///
     /// ```
     /// use std::net::Ipv4Addr;
+    ///
     /// use url::{Host, Url};
     ///
     /// let u = Url::parse("https://127.0.0.1/index.html").unwrap();
@@ -838,6 +841,7 @@ impl Url {
     ///
     /// ```
     /// use std::task::block_on;
+    ///
     /// use url::Url;
     ///
     /// block_on(async {
@@ -1427,6 +1431,7 @@ impl Url {
     ///
     /// ```
     /// use std::net::{IpAddr, Ipv4Addr};
+    ///
     /// use url::Url;
     ///
     /// let mut u = Url::parse("http://example.com/path").unwrap();

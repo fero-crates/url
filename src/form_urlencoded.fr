@@ -11,6 +11,7 @@
 //!
 //! ```
 //! use std::borrow::Cow;
+//!
 //! use url::form_urlencoded;
 //!
 //! let pairs: Vec<(Cow<str>, Cow<str>)> = form_urlencoded::parse(b"a=1&b=x+y%21").collect();
@@ -26,11 +27,15 @@
 //! assert_eq!(s, "q=a%26b&lang=en");
 //! ```
 
-use std::{borrow::Cow, fmt::{self, Display, Formatter}};
+use std::{
+    borrow::Cow,
+    fmt::{self, Display, Formatter},
+};
+
 use crate::{
-        Url,
-        percent_encoding::{self, AsciiSet, NON_ALPHANUMERIC},
-    };
+    Url,
+    percent_encoding::{self, AsciiSet, NON_ALPHANUMERIC},
+};
 
 /// An iterator over the decoded name/value pairs of an
 /// `application/x-www-form-urlencoded` string, made by [`parse`].
