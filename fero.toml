@@ -1,0 +1,12 @@
+[package]
+name = "url"
+version = "0.1.0"
+description = "WHATWG URL parser, percent-encoding, and query serializer"
+license = "MIT"
+repository = "https://github.com/fero-crates/url"
+authors = ["Fero Contributors"]
+categories = ["web-programming", "parser-implementations"]
+keywords = ["url", "uri", "percent-encoding"]
+
+[dependencies]
+serde = "0.1.0"

@@ -1,0 +1,36 @@
+//! `serde::Serialize` and `serde::Deserialize` implementations for [`Url`].
+
+use std::fmt;
+
+use serde::{
+    de::{Deserialize, Deserializer, Error, Visitor},
+    ser::{Serialize, Serializer},
+};
+
+use crate::Url;
+
+struct UrlVisitor;
+
+impl<'de> Visitor<'de> for UrlVisitor {
+    type Value = Url;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a URL string")
+    }
+
+    fn visit_str<E: Error>(self, v: &str) -> Result<Url, E> {
+        Url::parse(v).map_err(|e| E::custom(format_args!("invalid URL: {}", e)))
+    }
+}
+
+impl Serialize for Url {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Url {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Url, D::Error> {
+        d.deserialize_str(UrlVisitor)
+    }
+}
