@@ -1,5 +1,5 @@
 //! Parser and serializer for the `application/x-www-form-urlencoded`
-//! syntax, as the form_urlencoded crate.
+//! format.
 //!
 //! This is the format of URL query strings ([`Url::query_pairs`] and
 //! [`Url::query_pairs_mut`] use it) and of HTML form bodies: name/value

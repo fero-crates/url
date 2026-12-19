@@ -66,8 +66,8 @@ use percent_encoding::{AsciiSet, CONTROLS, encode_into};
 
 /// Errors that can occur during parsing.
 ///
-/// Returned by [`Url::parse`], [`Url::join`], [`Host::parse`] and
-/// [`Url::set_host`]. Its `Display` is the url crate's message.
+/// Returned by [`Url::parse`], [`Url::join`], [`Host::parse`], and
+/// [`Url::set_host`].
 ///
 /// # Examples
 ///
@@ -228,11 +228,10 @@ impl<S: AsRef<str>> Display for Host<S> {
 
 /// A position in a URL's serialization, for [`Url::slice`].
 ///
-/// The url crate indexes a `Url` with a range of positions
-/// (`&url[Position::BeforePath..]`); fero writes
-/// `url.slice(Position::BeforePath, Position::AfterFragment)`. A part
-/// that is missing is an empty range at the place it would be; the
-/// delimiters (`://`, `@`, `:`, `?`, `#`) are between the `After` position
+/// Pass two positions to [`Url::slice`] (for example,
+/// `url.slice(Position::BeforePath, Position::AfterFragment)`). A part that
+/// is missing produces an empty slice at the place it would appear; the
+/// delimiters (`://`, `@`, `:`, `?`, `#`) sit between the `After` position
 /// of one part and the `Before` position of the next.
 ///
 /// # Examples
