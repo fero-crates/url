@@ -300,7 +300,7 @@ impl<'a> Iterator for PercentEncode<'a> {
 
     // The input in pieces: runs of bytes left as they are, and "%XX".
     fn next(&mut self) -> Option<&'a str> {
-        if self.bytes.len() == 0 {
+        if self.bytes.is_empty() {
             return None;
         }
         let b = self.bytes[0];
@@ -503,7 +503,7 @@ impl<'a> Iterator for PercentDecode<'a> {
     type Item = u8;
 
     fn next(&mut self) -> Option<u8> {
-        if self.bytes.len() == 0 {
+        if self.bytes.is_empty() {
             return None;
         }
         let b = self.bytes[0];

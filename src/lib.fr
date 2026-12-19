@@ -956,7 +956,7 @@ impl Url {
     /// ```
     pub fn path_segments<'a>(&'a self) -> Option<std::str::Split<'a, char>> {
         let p = self.path();
-        if self.opaque || !p.starts_with("/") {
+        if self.opaque || !p.starts_with('/') {
             return None;
         }
         Some(p[1..].split('/'))
@@ -1185,12 +1185,12 @@ impl Url {
             encode_into(&mut self.serialization, path.as_bytes(), CONTROLS);
         } else {
             let special = self.is_special();
-            let p = if path.starts_with("/") || (special && path.starts_with("\\")) {
+            let p = if path.starts_with('/') || (special && path.starts_with('\\')) {
                 &path[1..]
             } else {
                 path
             };
-            if path.len() > 0 || special {
+            if !path.is_empty() || special {
                 push_path(self, p, special);
             }
             self.finish_path(special);
@@ -1380,11 +1380,11 @@ impl Url {
                 self.replace_authority("", None, "", HostInternal::None, None);
             }
             Some(h) => {
-                if h.len() == 0 && special && self.scheme() != "file" {
+                if h.is_empty() && special && self.scheme() != "file" {
                     return Err(ParseError::EmptyHost);
                 }
                 let mut text = String::new();
-                let kind = if h.len() == 0 {
+                let kind = if h.is_empty() {
                     HostInternal::Domain
                 } else {
                     write_host(&mut text, h, special)?
@@ -1453,7 +1453,7 @@ impl Url {
                 HostInternal::Ipv4(a)
             }
             std::net::IpAddr::V6(a) => {
-                text.push_str(format!("[{}]", a).as_str());
+                let _ = std::fmt::write(&mut text, format_args!("[{}]", a));
                 HostInternal::Ipv6(a)
             }
         };
@@ -1527,7 +1527,7 @@ impl Url {
             return Err(());
         }
         let password = match password {
-            Some(p) if p.len() > 0 => Some(encode(p, USERINFO_SET)),
+            Some(p) if !p.is_empty() => Some(encode(p, USERINFO_SET)),
             _ => None,
         };
         let username = self.username().to_string();
@@ -1571,7 +1571,7 @@ impl Url {
     /// ```
     pub fn set_scheme(&mut self, scheme: &str) -> Result<(), ()> {
         let b = scheme.as_bytes();
-        if b.len() == 0 || !b[0].is_ascii_alphabetic() {
+        if b.is_empty() || !b[0].is_ascii_alphabetic() {
             return Err(());
         }
         for c in b.iter() {
@@ -1752,7 +1752,7 @@ impl Url {
     pub fn for_request(scheme: &str, host: &str, target: &str) -> Result<Url, ParseError> {
         // The authority must be all of host, and nothing is to be cleaned
         // from the URL (else parse it as it is).
-        let mut plain = host.len() > 0 && default_port(scheme).is_some();
+        let mut plain = !host.is_empty() && default_port(scheme).is_some();
         for c in host.as_bytes().iter() {
             let c = *c;
             if c <= b' ' || c == b'/' || c == b'\\' || c == b'?' || c == b'#' {
@@ -1907,7 +1907,7 @@ impl Origin {
         }
         let mut s = format!("{}://{}", self.scheme, self.host);
         if Some(self.port) != default_port(self.scheme.as_str()) {
-            s.push_str(format!(":{}", self.port).as_str());
+            let _ = std::fmt::write(&mut s, format_args!(":{}", self.port));
         }
         s
     }
@@ -2086,7 +2086,7 @@ fn remove_tabs_and_newlines(s: &str) -> String {
 // The length of the scheme s starts with (up to its ':'), if any.
 fn scheme_len(s: &str) -> Option<usize> {
     let b = s.as_bytes();
-    if b.len() == 0 || !b[0].is_ascii_alphabetic() {
+    if b.is_empty() || !b[0].is_ascii_alphabetic() {
         return None;
     }
     for i in 1..b.len() {
@@ -2200,7 +2200,7 @@ fn parse_clean(s: &str, base: Option<&Url>) -> Result<Url, ParseError> {
                     if special
                         && u.scheme() != "file"
                         && b.scheme() == u.scheme()
-                        && !(rest.len() > 0 && is_slash(rest.as_bytes()[0], true)) =>
+                        && !(!rest.is_empty() && is_slash(rest.as_bytes()[0], true)) =>
                 {
                     relative(b, rest)?
                 }
@@ -2240,7 +2240,7 @@ fn absolute(u: &mut Url, rest: &str, base: Option<&Url>) -> Result<(), ParseErro
     if rest.starts_with("//") {
         let tail = parse_authority(u, &rest[2..], false)?;
         parse_path_query_fragment(u, tail);
-    } else if rest.starts_with("/") {
+    } else if rest.starts_with('/') {
         parse_path_query_fragment(u, rest);
     } else {
         // An opaque path.
@@ -2285,7 +2285,7 @@ fn parse_authority<'a>(u: &mut Url, s: &'a str, special: bool) -> Result<&'a str
                     encode_into(&mut u.serialization, info[0..c].as_bytes(), USERINFO_SET);
                     u.username_end = u.serialization.len() as u32;
                     let p = &info[c + 1..];
-                    if p.len() > 0 {
+                    if !p.is_empty() {
                         u.serialization.push(':');
                         encode_into(&mut u.serialization, p.as_bytes(), USERINFO_SET);
                     }
@@ -2305,7 +2305,7 @@ fn parse_authority<'a>(u: &mut Url, s: &'a str, special: bool) -> Result<&'a str
     let has_credentials = u.serialization.len() > start;
     u.host_start = u.serialization.len() as u32;
     let (host, port) = split_port(hostport)?;
-    if host.len() == 0 {
+    if host.is_empty() {
         if special {
             return Err(ParseError::EmptyHost);
         }
@@ -2332,7 +2332,7 @@ fn parse_authority<'a>(u: &mut Url, s: &'a str, special: bool) -> Result<&'a str
 // "host:port" into the host and the port (None when absent or empty).
 fn split_port<'a>(s: &'a str) -> Result<(&'a str, Option<u16>), ParseError> {
     let b = s.as_bytes();
-    let colon = if b.len() > 0 && b[0] == b'[' {
+    let colon = if !b.is_empty() && b[0] == b'[' {
         match find_byte(s, b']') {
             Some(i) => {
                 if i + 1 < b.len() {
@@ -2354,7 +2354,7 @@ fn split_port<'a>(s: &'a str) -> Result<(&'a str, Option<u16>), ParseError> {
         None => Ok((s, None)),
         Some(c) => {
             let ps = &s[c + 1..];
-            if ps.len() == 0 {
+            if ps.is_empty() {
                 return Ok((&s[0..c], None));
             }
             let mut n = 0u32;
@@ -2431,13 +2431,13 @@ fn parse_host(s: &str, special: bool) -> Result<Host<String>, ParseError> {
 
 // Parses a (non-empty) host and appends it as it is written in a URL.
 fn write_host(out: &mut String, s: &str, special: bool) -> Result<HostInternal, ParseError> {
-    if s.starts_with("[") {
-        if !s.ends_with("]") {
+    if s.starts_with('[') {
+        if !s.ends_with(']') {
             return Err(ParseError::InvalidIpv6Address);
         }
         return match s[1..s.len() - 1].parse::<Ipv6Addr>() {
             Ok(a) => {
-                out.push_str(format!("[{}]", a).as_str());
+                let _ = std::fmt::write(out, format_args!("[{}]", a));
                 Ok(HostInternal::Ipv6(a))
             }
             Err(_) => Err(ParseError::InvalidIpv6Address),
@@ -2502,7 +2502,7 @@ fn push_domain(out: &mut String, raw: &[u8]) -> Result<(), ParseError> {
 // Whether the last label (ignoring a final dot) is a number: then the host
 // must be an IPv4 address.
 fn ends_in_number(s: &str) -> bool {
-    let t = if s.ends_with(".") {
+    let t = if s.ends_with('.') {
         &s[0..s.len() - 1]
     } else {
         s
@@ -2511,7 +2511,7 @@ fn ends_in_number(s: &str) -> bool {
         Some(i) => &t[i + 1..],
         None => t,
     };
-    if last.len() == 0 {
+    if last.is_empty() {
         return false;
     }
     if last.as_bytes().iter().all(|c| c.is_ascii_digit()) {
@@ -2521,7 +2521,7 @@ fn ends_in_number(s: &str) -> bool {
 }
 
 fn parse_ipv4_number(s: &str) -> Option<u64> {
-    if s.len() == 0 {
+    if s.is_empty() {
         return None;
     }
     let b = s.as_bytes();
@@ -2548,7 +2548,7 @@ fn parse_ipv4_number(s: &str) -> Option<u64> {
 
 // The URL Standard's IPv4 parser ("127.1", "0x7f.0.0.1", "2130706433").
 fn parse_ipv4(s: &str) -> Option<Ipv4Addr> {
-    let t = if s.ends_with(".") {
+    let t = if s.ends_with('.') {
         &s[0..s.len() - 1]
     } else {
         s
@@ -2557,7 +2557,7 @@ fn parse_ipv4(s: &str) -> Option<Ipv4Addr> {
     for part in t.split('.') {
         nums.push(parse_ipv4_number(part)?);
     }
-    if nums.len() == 0 || nums.len() > 4 {
+    if nums.is_empty() || nums.len() > 4 {
         return None;
     }
     let n = nums.len();
@@ -2647,7 +2647,7 @@ fn pop_segment(u: &mut Url, start: usize) {
 // relative path is resolved in).
 fn push_base_dir(u: &mut Url, base: &Url) {
     let p = base.path();
-    if p.starts_with("/") {
+    if p.starts_with('/') {
         u.serialization.push_str(p);
         pop_segment(u, u.path_start as usize);
     }
@@ -2657,12 +2657,12 @@ fn push_base_dir(u: &mut Url, base: &Url) {
 fn parse_path_query_fragment(u: &mut Url, s: &str) {
     let special = u.is_special();
     let (p, q, f) = split_qf(s);
-    let rel = if p.len() > 0 && is_slash(p.as_bytes()[0], special) {
+    let rel = if !p.is_empty() && is_slash(p.as_bytes()[0], special) {
         &p[1..]
     } else {
         p
     };
-    if p.len() > 0 || special {
+    if !p.is_empty() || special {
         push_path(u, rel, special);
     }
     u.finish_path(special);
@@ -2671,7 +2671,7 @@ fn parse_path_query_fragment(u: &mut Url, s: &str) {
 
 fn relative(base: &Url, s: &str) -> Result<Url, ParseError> {
     if base.opaque {
-        if !s.starts_with("#") {
+        if !s.starts_with('#') {
             return Err(ParseError::RelativeUrlWithCannotBeABaseBase);
         }
         let mut u = copy_prefix(base, base.query_end(), s.len());
@@ -2691,7 +2691,7 @@ fn relative(base: &Url, s: &str) -> Result<Url, ParseError> {
         return Ok(u);
     }
     let b = s.as_bytes();
-    if b.len() == 0 {
+    if b.is_empty() {
         return Ok(copy_prefix(base, base.query_end(), 0));
     }
     if is_slash(b[0], special) {
@@ -2734,7 +2734,7 @@ fn parse_file(u: &mut Url, s: &str, base: Option<&Url>) -> Result<(), ParseError
             end += 1;
         }
         let h = &rest[0..end];
-        if h.len() > 0 {
+        if !h.is_empty() {
             let kind = write_host(&mut u.serialization, h, true)?;
             if kind == HostInternal::Domain && &u.serialization[start..] == "localhost" {
                 u.serialization.truncate(start);
@@ -2754,13 +2754,13 @@ fn parse_file(u: &mut Url, s: &str, base: Option<&Url>) -> Result<(), ParseError
             u.host_end = u.serialization.len() as u32;
             u.path_start = u.host_end;
             let c = s.as_bytes();
-            if c.len() == 0 || c[0] == b'#' {
+            if c.is_empty() || c[0] == b'#' {
                 // The base's path and query.
                 let from = b.path_start as usize;
                 u.serialization
                     .push_str(&b.serialization[from..b.query_end()]);
                 u.query_start = shift(b.query_start, from, u.path_start as usize);
-                if c.len() > 0 {
+                if !c.is_empty() {
                     push_fragment(u, &s[1..]);
                 }
             } else if is_slash(c[0], true) {

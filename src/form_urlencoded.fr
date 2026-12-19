@@ -127,7 +127,7 @@ impl<'a> Iterator for Parse<'a> {
 
     fn next(&mut self) -> Option<(Cow<'a, str>, Cow<'a, str>)> {
         loop {
-            if self.input.len() == 0 {
+            if self.input.is_empty() {
                 return None;
             }
             let b = self.input;
@@ -141,7 +141,7 @@ impl<'a> Iterator for Parse<'a> {
             } else {
                 &b[end..]
             };
-            if piece.len() == 0 {
+            if piece.is_empty() {
                 continue;
             }
             let mut eq = 0;
@@ -230,7 +230,7 @@ impl<'a> Iterator for ByteSerialize<'a> {
     type Item = &'a str;
 
     fn next(&mut self) -> Option<&'a str> {
-        if self.bytes.len() == 0 {
+        if self.bytes.is_empty() {
             return None;
         }
         let set = FORM_SET;

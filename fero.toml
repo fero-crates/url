@@ -1,6 +1,6 @@
 [package]
 name = "url"
-version = "0.1.1"
+version = "0.1.2"
 description = "WHATWG URL parser, percent-encoding, and query serializer"
 license = "MIT"
 repository = "https://github.com/fero-crates/url"
