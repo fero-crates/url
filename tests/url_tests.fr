@@ -1,10 +1,11 @@
 // std::url: parsing, resolution, setters, queries (Cow), percent-encoding (Cow),
 // Host<&str>, and async socket_addrs.
 use std::{borrow::Cow, net::Ipv4Addr, task::block_on};
+
 use url::{
-        Host, Position, Url, form_urlencoded,
-        percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode},
-    };
+    Host, Position, Url, form_urlencoded,
+    percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode},
+};
 
 #[test]
 fn parse_components() {

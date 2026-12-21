@@ -1,3 +1,4 @@
+#![deny(missing_docs)]
 //! URL parsing and manipulation.
 //!
 //! [`Url`] parses and serializes URLs following the
@@ -919,18 +920,14 @@ impl Url {
 
     // Where the path ends: at the query, the fragment or the end.
     fn path_end(&self) -> usize {
-        match self.query_start {
-            Some(q) => q as usize,
-            None => self.query_end(),
-        }
+        self.query_start
+            .map_or_else(|| self.query_end(), |q| q as usize)
     }
 
     // Where the query (if any) ends: at the fragment or the end.
     fn query_end(&self) -> usize {
-        match self.fragment_start {
-            Some(f) => f as usize,
-            None => self.serialization.len(),
-        }
+        self.fragment_start
+            .map_or_else(|| self.serialization.len(), |f| f as usize)
     }
 
     /// Returns an iterator over the `/`-separated segments of the path, if
@@ -980,10 +977,8 @@ impl Url {
     ///         .query(), Some("country=espa%C3%B1ol"));
     /// ```
     pub fn query(&self) -> Option<&str> {
-        match self.query_start {
-            Some(q) => Some(&self.serialization[q as usize + 1..self.query_end()]),
-            None => None,
-        }
+        self.query_start
+            .map(|q| &self.serialization[q as usize + 1..self.query_end()])
     }
 
     /// Parses the query as `application/x-www-form-urlencoded` and returns an
@@ -1011,10 +1006,10 @@ impl Url {
     /// assert_eq!(pairs.next(), None);
     /// ```
     pub fn query_pairs<'a>(&'a self) -> form_urlencoded::Parse<'a> {
-        match self.query() {
-            Some(q) => form_urlencoded::parse(q.as_bytes()),
-            None => form_urlencoded::parse(b""),
-        }
+        self.query().map_or_else(
+            || form_urlencoded::parse(b""),
+            |q| form_urlencoded::parse(q.as_bytes()),
+        )
     }
 
     /// Returns the fragment of this URL (after `#`), percent-encoded, if it
@@ -1036,10 +1031,8 @@ impl Url {
     ///         .fragment(), None);
     /// ```
     pub fn fragment(&self) -> Option<&str> {
-        match self.fragment_start {
-            Some(f) => Some(&self.serialization[f as usize + 1..]),
-            None => None,
-        }
+        self.fragment_start
+            .map(|f| &self.serialization[f as usize + 1..])
     }
 
     /// Returns a serializer that appends name/value pairs to the query of
@@ -1064,10 +1057,7 @@ impl Url {
     /// assert_eq!(u.as_str(), "https://example.net/?foo=bar+%26+baz&saisons=%C3%89t%C3%A9%2Bhiver#nav");
     /// ```
     pub fn query_pairs_mut<'a>(&'a mut self) -> form_urlencoded::Serializer<'a> {
-        let start = match self.query() {
-            Some(q) => q.to_string(),
-            None => String::new(),
-        };
+        let start = self.query().map_or_else(String::new, |q| q.to_string());
         form_urlencoded::Serializer::for_url(start, self)
     }
 
@@ -1398,10 +1388,7 @@ impl Url {
     // Changes the host, keeping the credentials and the port.
     fn set_host_text(&mut self, text: &str, kind: HostInternal) {
         let username = self.username().to_string();
-        let password = match self.password() {
-            Some(p) => Some(p.to_string()),
-            None => None,
-        };
+        let password = self.password().map(|p| p.to_string());
         let port = self.port;
         self.replace_authority(
             username.as_str(),
@@ -1488,10 +1475,7 @@ impl Url {
             return Err(());
         }
         let username = encode(username, USERINFO_SET);
-        let password = match self.password() {
-            Some(p) => Some(p.to_string()),
-            None => None,
-        };
+        let password = self.password().map(|p| p.to_string());
         self.set_credentials(username.as_str(), password.as_ref().map(|p| p.as_str()));
         Ok(())
     }
@@ -1733,22 +1717,21 @@ impl Url {
             Position::AfterPort => port_end,
             Position::BeforePath => self.path_start as usize,
             Position::AfterPath => self.path_end(),
-            Position::BeforeQuery => match self.query_start {
-                Some(q) => q as usize + 1,
-                None => self.path_end(),
-            },
+            Position::BeforeQuery => self
+                .query_start
+                .map_or_else(|| self.path_end(), |q| q as usize + 1),
             Position::AfterQuery => self.query_end(),
-            Position::BeforeFragment => match self.fragment_start {
-                Some(f) => f as usize + 1,
-                None => self.serialization.len(),
-            },
+            Position::BeforeFragment => self
+                .fragment_start
+                .map_or_else(|| self.serialization.len(), |f| f as usize + 1),
             Position::AfterFragment => self.serialization.len(),
         }
     }
 
-    // The URL a request names, as
-    // Url::parse(`${scheme}://${host}${target}`) without making that string
-    // (target is an origin-form request target, "/path?query").
+    /// Parses a URL for a request from its `scheme`, `host`, and origin-form
+    /// `target` (such as `"/path?query"`), equivalent to
+    /// `Url::parse(&format!("{}://{}{}", scheme, host, target))` without
+    /// allocating an intermediate URL string in the common case.
     pub fn for_request(scheme: &str, host: &str, target: &str) -> Result<Url, ParseError> {
         // The authority must be all of host, and nothing is to be cleaned
         // from the URL (else parse it as it is).
@@ -1989,10 +1972,7 @@ fn encode(s: &str, set: AsciiSet) -> String {
 
 // An offset after a part that changed from ending at old to ending at new.
 fn shift(x: Option<u32>, old: usize, new: usize) -> Option<u32> {
-    match x {
-        Some(i) => Some((i as usize - old + new) as u32),
-        None => None,
-    }
+    x.map(|i| (i as usize - old + new) as u32)
 }
 
 fn push_decimal(s: &mut String, n: u32) {
@@ -2255,14 +2235,10 @@ fn absolute(u: &mut Url, rest: &str, base: Option<&Url>) -> Result<(), ParseErro
 // The path, query and fragment of s (the query and fragment without their
 // '?' and '#').
 fn split_qf<'a>(s: &'a str) -> (&'a str, Option<&'a str>, Option<&'a str>) {
-    let (before, frag) = match find_byte(s, b'#') {
-        Some(i) => (&s[0..i], Some(&s[i + 1..])),
-        None => (s, None),
-    };
-    match find_byte(before, b'?') {
-        Some(i) => (&before[0..i], Some(&before[i + 1..]), frag),
-        None => (before, None, frag),
-    }
+    let (before, frag) = find_byte(s, b'#').map_or((s, None), |i| (&s[0..i], Some(&s[i + 1..])));
+    find_byte(before, b'?').map_or((before, None, frag), |i| {
+        (&before[0..i], Some(&before[i + 1..]), frag)
+    })
 }
 
 // Parses "userinfo@host:port" up to the path, query or fragment, appending
@@ -2507,10 +2483,7 @@ fn ends_in_number(s: &str) -> bool {
     } else {
         s
     };
-    let last = match rfind_byte(t, b'.') {
-        Some(i) => &t[i + 1..],
-        None => t,
-    };
+    let last = rfind_byte(t, b'.').map_or(t, |i| &t[i + 1..]);
     if last.is_empty() {
         return false;
     }
@@ -2635,10 +2608,7 @@ fn push_path(u: &mut Url, p: &str, special: bool) {
 // Removes the last segment (with its '/') of the path starting at start.
 fn pop_segment(u: &mut Url, start: usize) {
     if u.serialization.len() > start {
-        let i = match rfind_byte(&u.serialization[start..], b'/') {
-            Some(i) => i,
-            None => 0,
-        };
+        let i = rfind_byte(&u.serialization[start..], b'/').unwrap_or(0);
         u.serialization.truncate(start + i);
     }
 }

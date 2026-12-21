@@ -470,10 +470,10 @@ impl<'a> PercentDecode<'a> {
     /// assert_eq!(percent_decode_str("%FFa").decode_utf8_lossy(), "\u{FFFD}a");
     /// ```
     pub fn decode_utf8_lossy(&self) -> Cow<'a, str> {
-        match self.if_any() {
-            Some(v) => Cow::Owned(String::from_utf8_lossy(v.as_slice()).into_owned()),
-            None => String::from_utf8_lossy(self.bytes),
-        }
+        self.if_any().map_or_else(
+            || String::from_utf8_lossy(self.bytes),
+            |v| Cow::Owned(String::from_utf8_lossy(v.as_slice()).into_owned()),
+        )
     }
 
     /// Decodes the bytes into a `Vec<u8>`.
