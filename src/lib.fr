@@ -369,35 +369,34 @@ const USERINFO_SET: AsciiSet = PATH_SET
     .add(b'^')
     .add(b'|');
 
-/// Returns the default port of a special scheme.
-///
-/// It is 80 for `http` and `ws`, 443 for `https` and `wss`, 21 for `ftp`,
-/// and `None` for the others.
-///
-/// # Examples
-///
-/// ```
-/// use url::default_port;
-///
-/// assert_eq!(default_port("https"), Some(443));
-/// assert_eq!(default_port("ws"), Some(80));
-/// assert_eq!(default_port("file"), None);
-/// assert_eq!(default_port("mailto"), None);
-/// ```
-pub fn default_port(scheme: &str) -> Option<u16> {
-    match scheme {
-        "http" | "ws" => Some(80),
-        "https" | "wss" => Some(443),
-        "ftp" => Some(21),
-        _ => None,
-    }
-}
-
 fn is_special(scheme: &str) -> bool {
-    scheme == "file" || default_port(scheme).is_some()
+    scheme == "file" || Url::default_port(scheme).is_some()
 }
 
 impl Url {
+    /// Returns the default port of a special scheme.
+    ///
+    /// It is 80 for `http` and `ws`, 443 for `https` and `wss`, 21 for `ftp`,
+    /// and `None` for the others.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use url::Url;
+    ///
+    /// assert_eq!(Url::default_port("https"), Some(443));
+    /// assert_eq!(Url::default_port("ws"), Some(80));
+    /// assert_eq!(Url::default_port("file"), None);
+    /// assert_eq!(Url::default_port("mailto"), None);
+    /// ```
+    pub fn default_port(scheme: &str) -> Option<u16> {
+        match scheme {
+            "http" | "ws" => Some(80),
+            "https" | "wss" => Some(443),
+            "ftp" => Some(21),
+            _ => None,
+        }
+    }
     /// Parses an absolute URL from a string.
     ///
     /// Leading and trailing C0 control characters and spaces are removed,
@@ -785,7 +784,7 @@ impl Url {
     }
 
     /// Returns the port of this URL, unless it is missing or is the default
-    /// port of the scheme (see [`default_port`]).
+    /// port of the scheme (see [`Url::default_port`]).
     ///
     /// # Examples
     ///
@@ -821,7 +820,7 @@ impl Url {
     pub fn port_or_known_default(&self) -> Option<u16> {
         match self.port {
             Some(p) => Some(p),
-            None => default_port(self.scheme()),
+            None => Url::default_port(self.scheme()),
         }
     }
 
@@ -829,11 +828,11 @@ impl Url {
     ///
     /// The port is the URL's, else the default port of its scheme, else
     /// what `default_port_number` returns. An IP address is used as it is; a
-    /// domain is looked up via [`std::net::lookup_host`].
+    /// domain is looked up via `std::net::lookup_host`.
     ///
     /// # Errors
     ///
-    /// Fails with an [`io::ErrorKind::InvalidInput`](std::io::ErrorKind)
+    /// Fails with a `std::io::ErrorKind::InvalidInput`
     /// error if the URL has no host or no port can be found, or with the
     /// error of the name lookup.
     ///
@@ -1253,7 +1252,7 @@ impl Url {
             return Err(());
         }
         let port = match port {
-            Some(p) if Some(p) == default_port(self.scheme()) => None,
+            Some(p) if Some(p) == Url::default_port(self.scheme()) => None,
             p => p,
         };
         self.replace_port(port);
@@ -1580,7 +1579,7 @@ impl Url {
         self.path_start = (self.path_start as usize - old + new) as u32;
         self.query_start = shift(self.query_start, old, new);
         self.fragment_start = shift(self.fragment_start, old, new);
-        if self.port.is_some() && self.port == default_port(self.scheme()) {
+        if self.port.is_some() && self.port == Url::default_port(self.scheme()) {
             self.replace_port(None);
         }
         Ok(())
@@ -1614,7 +1613,7 @@ impl Url {
     /// ```
     pub fn origin(&self) -> Origin {
         let s = self.scheme();
-        if default_port(s).is_some() {
+        if Url::default_port(s).is_some() {
             if let Some(h) = self.host() {
                 return Origin {
                     tuple: true,
@@ -1735,7 +1734,7 @@ impl Url {
     pub fn for_request(scheme: &str, host: &str, target: &str) -> Result<Url, ParseError> {
         // The authority must be all of host, and nothing is to be cleaned
         // from the URL (else parse it as it is).
-        let mut plain = !host.is_empty() && default_port(scheme).is_some();
+        let mut plain = !host.is_empty() && Url::default_port(scheme).is_some();
         for c in host.as_bytes().iter() {
             let c = *c;
             if c <= b' ' || c == b'/' || c == b'\\' || c == b'?' || c == b'#' {
@@ -1889,7 +1888,7 @@ impl Origin {
             return "null".to_string();
         }
         let mut s = format!("{}://{}", self.scheme, self.host);
-        if Some(self.port) != default_port(self.scheme.as_str()) {
+        if Some(self.port) != Url::default_port(self.scheme.as_str()) {
             let _ = std::fmt::write(&mut s, format_args!(":{}", self.port));
         }
         s
@@ -2294,7 +2293,7 @@ fn parse_authority<'a>(u: &mut Url, s: &'a str, special: bool) -> Result<&'a str
     }
     u.host_end = u.serialization.len() as u32;
     u.port = match port {
-        Some(p) if Some(p) == default_port(u.scheme()) => None,
+        Some(p) if Some(p) == Url::default_port(u.scheme()) => None,
         p => p,
     };
     if let Some(p) = u.port {

@@ -50,6 +50,14 @@ fn query_pairs_cow() {
 
 #[test]
 fn default_port() {
+    assert_eq!(Url::default_port("http"), Some(80u16));
+    assert_eq!(Url::default_port("https"), Some(443u16));
+    assert_eq!(Url::default_port("ws"), Some(80u16));
+    assert_eq!(Url::default_port("wss"), Some(443u16));
+    assert_eq!(Url::default_port("ftp"), Some(21u16));
+    assert_eq!(Url::default_port("file"), None);
+    assert_eq!(Url::default_port("mailto"), None);
+
     let d = Url::parse("http://example.com:80").unwrap();
     assert_eq!(format!("{}", d), "http://example.com/");
     assert_eq!(d.port(), None);
