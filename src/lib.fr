@@ -51,6 +51,11 @@
 //! u.query_pairs_mut().append_pair("lang", "en & fr");
 //! assert_eq!(u.as_str(), "https://example.com/search?q=fero+lang&page=2&lang=en+%26+fr");
 //! ```
+//!
+//! # Features
+//!
+//! - `serde` *(enabled by default)*: implements `serde::Serialize` and `serde::Deserialize` for
+//!   [`Url`]. Disable default features (`default-features = false`) for a zero-dependency build.
 
 pub mod form_urlencoded;
 pub mod percent_encoding;
@@ -828,7 +833,9 @@ impl Url {
     ///
     /// The port is the URL's, else the default port of its scheme, else
     /// what `default_port_number` returns. An IP address is used as it is; a
-    /// domain is looked up via `std::net::lookup_host`.
+    /// domain is looked up via `std::net::lookup_host`. On `js-wasm32`,
+    /// literal IP hosts resolve directly while domain lookups return
+    /// `std::io::ErrorKind::Unsupported`.
     ///
     /// # Errors
     ///
@@ -839,11 +846,9 @@ impl Url {
     /// # Examples
     ///
     /// ```
-    /// use std::task::block_on;
-    ///
     /// use url::Url;
     ///
-    /// block_on(async {
+    /// async fn main() {
     ///     let u = Url::parse("http://127.0.0.1/").unwrap();
     ///     let addrs = u.socket_addrs(|| None).await.unwrap();
     ///     assert_eq!(addrs[0].to_string(), "127.0.0.1:80");
@@ -851,7 +856,7 @@ impl Url {
     ///     let u = Url::parse("myproto://[::1]/").unwrap();
     ///     assert!(u.socket_addrs(|| None).await.is_err());
     ///     assert_eq!(u.socket_addrs(|| Some(7000)).await.unwrap()[0].to_string(), "[::1]:7000");
-    /// });
+    /// }
     /// ```
     pub async fn socket_addrs<F>(
         &self,
@@ -1064,10 +1069,11 @@ impl Url {
     pub(crate) fn set_query_raw(&mut self, q: &str) {
         let fragment = self.take_fragment();
         self.serialization.truncate(self.path_end());
-        self.query_start = Some(self.serialization.len() as u32);
+        self.query_start = Some(to_u32(self.serialization.len()));
         self.serialization.push('?');
         self.serialization.push_str(q);
         self.restore_fragment(fragment);
+        check_mut_len(self);
     }
 
     // Removes the fragment (with its '#'), to append it again with
@@ -1084,7 +1090,7 @@ impl Url {
 
     fn restore_fragment(&mut self, fragment: Option<String>) {
         if let Some(f) = fragment {
-            self.fragment_start = Some(self.serialization.len() as u32);
+            self.fragment_start = Some(to_u32(self.serialization.len()));
             self.serialization.push_str(f.as_str());
         }
     }
@@ -1092,6 +1098,10 @@ impl Url {
     /// Changes the fragment of this URL; `None` removes it.
     ///
     /// The characters that cannot be in a fragment are percent-encoded.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the resulting URL exceeds `u32::MAX` bytes (4 GiB).
     ///
     /// # Examples
     ///
@@ -1110,6 +1120,7 @@ impl Url {
         self.take_fragment();
         if let Some(f) = fragment {
             push_fragment(self, f);
+            check_mut_len(self);
         }
     }
 
@@ -1118,6 +1129,10 @@ impl Url {
     /// The characters that cannot be in a query are percent-encoded (in a
     /// special URL, `'` too). To build a query from pairs, use
     /// [`query_pairs_mut`](Url::query_pairs_mut).
+    ///
+    /// # Panics
+    ///
+    /// Panics if the resulting URL exceeds `u32::MAX` bytes (4 GiB).
     ///
     /// # Examples
     ///
@@ -1140,6 +1155,7 @@ impl Url {
             push_query(self, q);
         }
         self.restore_fragment(fragment);
+        check_mut_len(self);
     }
 
     /// Changes the path of this URL.
@@ -1147,6 +1163,10 @@ impl Url {
     /// The characters that cannot be in a path are percent-encoded, `.` and
     /// `..` segments are resolved, and a special URL's path gets a leading
     /// `/`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the resulting URL exceeds `u32::MAX` bytes (4 GiB).
     ///
     /// # Examples
     ///
@@ -1190,6 +1210,7 @@ impl Url {
             self.query_start = shift(self.query_start, old_end, new_end);
             self.fragment_start = shift(self.fragment_start, old_end, new_end);
         }
+        check_mut_len(self);
     }
 
     // Truncates the serialization to where the path starts (before a "/."
@@ -1255,12 +1276,11 @@ impl Url {
             Some(p) if Some(p) == Url::default_port(self.scheme()) => None,
             p => p,
         };
-        self.replace_port(port);
-        Ok(())
+        self.replace_port(port)
     }
 
     // Writes the port between the host and the path.
-    fn replace_port(&mut self, port: Option<u16>) {
+    fn replace_port(&mut self, port: Option<u16>) -> Result<(), ()> {
         let mut text = String::new();
         if let Some(p) = port {
             text.push(':');
@@ -1268,25 +1288,29 @@ impl Url {
         }
         let old = self.path_start as usize;
         let new = self.host_end as usize + text.len();
+        if self.serialization.len() - old + new > u32::MAX as usize {
+            return Err(());
+        }
         self.serialization
             .replace_range(self.host_end as usize..old, text.as_str());
         self.path_start = new as u32;
         self.query_start = shift(self.query_start, old, new);
         self.fragment_start = shift(self.fragment_start, old, new);
         self.port = port;
+        Ok(())
     }
 
     // Writes the part between the scheme's ':' and the path: "//", the
     // credentials, the host (as written in a URL) and the port, or without
     // a host only a "/." the path may need.
-    fn replace_authority(
+    fn try_replace_authority(
         &mut self,
         username: &str,
         password: Option<&str>,
         host_text: &str,
         host: HostInternal,
         port: Option<u16>,
-    ) {
+    ) -> Result<(), ParseError> {
         let start = self.scheme_end as usize + 1;
         let mut text = String::with_capacity(username.len() + host_text.len() + 16);
         let mut username_end = start;
@@ -1317,6 +1341,9 @@ impl Url {
         }
         let old = self.path_start as usize;
         let new = start + text.len();
+        if self.serialization.len() - old + new > u32::MAX as usize {
+            return Err(ParseError::Overflow);
+        }
         self.serialization.replace_range(start..old, text.as_str());
         self.username_end = username_end as u32;
         self.host_start = host_start as u32;
@@ -1326,6 +1353,7 @@ impl Url {
         self.path_start = new as u32;
         self.query_start = shift(self.query_start, old, new);
         self.fragment_start = shift(self.fragment_start, old, new);
+        Ok(())
     }
 
     /// Changes the host of this URL; `None` removes it (with the user name,
@@ -1339,7 +1367,8 @@ impl Url {
     /// Fails, leaving the URL unchanged, if the URL cannot be a base
     /// ([`ParseError::SetHostOnCannotBeABaseUrl`]), if the host is removed
     /// or empty in a special URL other than `file:`
-    /// ([`ParseError::EmptyHost`]), or if the host is invalid.
+    /// ([`ParseError::EmptyHost`]), if the host is invalid, or if the
+    /// resulting URL would exceed 4 GiB ([`ParseError::Overflow`]).
     ///
     /// # Examples
     ///
@@ -1366,7 +1395,7 @@ impl Url {
                 if special {
                     return Err(ParseError::EmptyHost);
                 }
-                self.replace_authority("", None, "", HostInternal::None, None);
+                self.try_replace_authority("", None, "", HostInternal::None, None)?;
             }
             Some(h) => {
                 if h.is_empty() && special && self.scheme() != "file" {
@@ -1378,32 +1407,36 @@ impl Url {
                 } else {
                     write_host(&mut text, h, special)?
                 };
-                self.set_host_text(text.as_str(), kind);
+                self.set_host_text(text.as_str(), kind)?;
             }
         }
         Ok(())
     }
 
     // Changes the host, keeping the credentials and the port.
-    fn set_host_text(&mut self, text: &str, kind: HostInternal) {
+    fn set_host_text(&mut self, text: &str, kind: HostInternal) -> Result<(), ParseError> {
         let username = self.username().to_string();
         let password = self.password().map(|p| p.to_string());
         let port = self.port;
-        self.replace_authority(
+        self.try_replace_authority(
             username.as_str(),
             password.as_ref().map(|p| p.as_str()),
             text,
             kind,
             port,
-        );
+        )
     }
 
     // Changes the credentials, keeping the host and the port.
-    fn set_credentials(&mut self, username: &str, password: Option<&str>) {
+    fn set_credentials(
+        &mut self,
+        username: &str,
+        password: Option<&str>,
+    ) -> Result<(), ParseError> {
         let host = self.host;
         let text = self.host_str().unwrap_or("").to_string();
         let port = self.port;
-        self.replace_authority(username, password, text.as_str(), host, port);
+        self.try_replace_authority(username, password, text.as_str(), host, port)
     }
 
     /// Changes the host of this URL to an IP address.
@@ -1443,8 +1476,7 @@ impl Url {
                 HostInternal::Ipv6(a)
             }
         };
-        self.set_host_text(text.as_str(), kind);
-        Ok(())
+        self.set_host_text(text.as_str(), kind).map_err(|_| ())
     }
 
     /// Changes the user name of this URL.
@@ -1475,8 +1507,8 @@ impl Url {
         }
         let username = encode(username, USERINFO_SET);
         let password = self.password().map(|p| p.to_string());
-        self.set_credentials(username.as_str(), password.as_ref().map(|p| p.as_str()));
-        Ok(())
+        self.set_credentials(username.as_str(), password.as_ref().map(|p| p.as_str()))
+            .map_err(|_| ())
     }
 
     /// Changes the password of this URL; `None` or an empty password
@@ -1514,8 +1546,8 @@ impl Url {
             _ => None,
         };
         let username = self.username().to_string();
-        self.set_credentials(username.as_str(), password.as_ref().map(|p| p.as_str()));
-        Ok(())
+        self.set_credentials(username.as_str(), password.as_ref().map(|p| p.as_str()))
+            .map_err(|_| ())
     }
 
     fn can_have_credentials(&self) -> bool {
@@ -1571,6 +1603,9 @@ impl Url {
         }
         let old = self.scheme_end as usize;
         let new = s.len();
+        if self.serialization.len() - old + new > u32::MAX as usize {
+            return Err(());
+        }
         self.serialization.replace_range(0..old, s.as_str());
         self.scheme_end = new as u32;
         self.username_end = (self.username_end as usize - old + new) as u32;
@@ -1580,7 +1615,7 @@ impl Url {
         self.query_start = shift(self.query_start, old, new);
         self.fragment_start = shift(self.fragment_start, old, new);
         if self.port.is_some() && self.port == Url::default_port(self.scheme()) {
-            self.replace_port(None);
+            let _ = self.replace_port(None);
         }
         Ok(())
     }
@@ -1732,9 +1767,12 @@ impl Url {
     /// `Url::parse(&format!("{}://{}{}", scheme, host, target))` without
     /// allocating an intermediate URL string in the common case.
     pub fn for_request(scheme: &str, host: &str, target: &str) -> Result<Url, ParseError> {
-        // The authority must be all of host, and nothing is to be cleaned
-        // from the URL (else parse it as it is).
-        let mut plain = !host.is_empty() && Url::default_port(scheme).is_some();
+        // The authority must be all of host, target must be empty or
+        // origin-form ('/...'), and nothing is to be cleaned from the URL
+        // (else parse it as it is).
+        let mut plain = !host.is_empty()
+            && Url::default_port(scheme).is_some()
+            && (target.is_empty() || target.starts_with('/'));
         for c in host.as_bytes().iter() {
             let c = *c;
             if c <= b' ' || c == b'/' || c == b'\\' || c == b'?' || c == b'#' {
@@ -1748,6 +1786,9 @@ impl Url {
         }
         if !plain {
             return Url::parse(format!("{}://{}{}", scheme, host, target).as_str());
+        }
+        if host.len() > u32::MAX as usize || target.len() > u32::MAX as usize {
+            return Err(ParseError::Overflow);
         }
         let mut u = new_url(scheme, scheme.len() + 3 + host.len() + target.len());
         parse_authority(&mut u, host, true)?;
@@ -1969,9 +2010,20 @@ fn encode(s: &str, set: AsciiSet) -> String {
     out
 }
 
+fn to_u32(i: usize) -> u32 {
+    if i > u32::MAX as usize {
+        panic!("URLs more than 4 GB are not supported");
+    }
+    i as u32
+}
+
+fn check_mut_len(u: &Url) {
+    let _ = to_u32(u.serialization.len());
+}
+
 // An offset after a part that changed from ending at old to ending at new.
 fn shift(x: Option<u32>, old: usize, new: usize) -> Option<u32> {
-    x.map(|i| (i as usize - old + new) as u32)
+    x.map(|i| to_u32(i as usize - old + new))
 }
 
 fn push_decimal(s: &mut String, n: u32) {
@@ -2757,4 +2809,49 @@ fn parse_file(u: &mut Url, s: &str, base: Option<&Url>) -> Result<(), ParseError
 
 impl std::error::Error for ParseError {}
 
+#[cfg(feature = "serde")]
 mod serde_impl;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn for_request_matches_parse() {
+        let cases = [
+            ("http", "example.com", "/a/b?x=1#top"),
+            ("https", "example.com:8443", ""),
+            ("http", "example.com", "foo"),
+            ("http", "example.com", ":8080/bar"),
+            ("http", "example.com", "@other.org/path"),
+            ("http", "example.com", "?q=1"),
+            ("http", "example.com", "#frag"),
+            ("http", "[::1]:8080", "/healthz"),
+            ("HTTP", "Example.COM", "/a b"),
+            ("custom", "example.com", "/path"),
+        ];
+        for (scheme, host, target) in cases {
+            let expected = Url::parse(format!("{}://{}{}", scheme, host, target).as_str());
+            let actual = Url::for_request(scheme, host, target);
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn to_u32_valid_bounds() {
+        assert_eq!(to_u32(0), 0);
+        assert_eq!(to_u32(u32::MAX as usize), u32::MAX);
+    }
+
+    #[test]
+    fn internal_parser_helpers() {
+        assert_eq!(trim_c0("  \t\nhello\r "), "hello");
+        assert_eq!(scheme_len("https://example.com"), Some(5));
+        assert_eq!(scheme_len("1bad:x"), None);
+        assert_eq!(
+            parse_ipv4("0x7f.1"),
+            Some(Ipv4Addr::new(127, 0, 0, 1))
+        );
+        assert_eq!(parse_ipv4("256.0.0.1"), None);
+    }
+}

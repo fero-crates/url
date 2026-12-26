@@ -62,6 +62,9 @@ impl AsciiSet {
 
     /// Returns a copy of this set with `b` added.
     ///
+    /// Non-ASCII bytes (`b >= 128`) are always percent-encoded and are ignored
+    /// by this method.
+    ///
     /// # Examples
     ///
     /// ```
@@ -76,15 +79,23 @@ impl AsciiSet {
                 lo: self.lo | (1u64 << b),
                 hi: self.hi,
             }
-        } else {
+        } else if b < 128 {
             AsciiSet {
                 lo: self.lo,
                 hi: self.hi | (1u64 << (b - 64)),
+            }
+        } else {
+            AsciiSet {
+                lo: self.lo,
+                hi: self.hi,
             }
         }
     }
 
     /// Returns a copy of this set with `b` removed.
+    ///
+    /// Non-ASCII bytes (`b >= 128`) are always percent-encoded and cannot be
+    /// removed; passing one leaves the set unchanged.
     ///
     /// # Examples
     ///
@@ -100,10 +111,15 @@ impl AsciiSet {
                 lo: self.lo & !(1u64 << b),
                 hi: self.hi,
             }
-        } else {
+        } else if b < 128 {
             AsciiSet {
                 lo: self.lo,
                 hi: self.hi & !(1u64 << (b - 64)),
+            }
+        } else {
+            AsciiSet {
+                lo: self.lo,
+                hi: self.hi,
             }
         }
     }
@@ -533,4 +549,50 @@ pub(crate) fn decode_bytes(b: &[u8]) -> Vec<u8> {
         i += 1;
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ascii_set_add_remove_boundaries_and_non_ascii() {
+        let s = AsciiSet::EMPTY
+            .add(0)
+            .add(63)
+            .add(64)
+            .add(127)
+            .add(128)
+            .add(200)
+            .add(255);
+        assert!(s.contains(0));
+        assert!(s.contains(63));
+        assert!(s.contains(64));
+        assert!(s.contains(127));
+        assert!(!s.contains(1));
+        assert!(!s.contains(65));
+        assert!(!s.contains(128));
+        assert!(!s.contains(255));
+        assert!(s.should_percent_encode(128));
+        assert!(s.should_percent_encode(255));
+
+        let unchanged = s.remove(128).remove(192).remove(255);
+        assert_eq!(unchanged, s);
+        assert!(unchanged.should_percent_encode(128));
+        assert!(unchanged.should_percent_encode(255));
+
+        let empty = s.remove(0).remove(63).remove(64).remove(127);
+        assert_eq!(empty, AsciiSet::EMPTY);
+    }
+
+    #[test]
+    fn percent_decode_edge_cases() {
+        assert_eq!(percent_decode_str("").decode_utf8().unwrap(), "");
+        assert_eq!(percent_decode_str("%").decode_utf8().unwrap(), "%");
+        assert_eq!(percent_decode_str("%2").decode_utf8().unwrap(), "%2");
+        assert_eq!(percent_decode_str("%2g").decode_utf8().unwrap(), "%2g");
+        assert_eq!(percent_decode_str("a%2fb").decode_utf8().unwrap(), "a/b");
+        assert!(percent_decode_str("%FF").decode_utf8().is_err());
+        assert_eq!(percent_decode_str("%FF").decode_utf8_lossy(), "\u{FFFD}");
+    }
 }

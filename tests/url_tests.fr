@@ -1,6 +1,6 @@
 // std::url: parsing, resolution, setters, queries (Cow), percent-encoding (Cow),
 // Host<&str>, and async socket_addrs.
-use std::{borrow::Cow, net::Ipv4Addr, task::block_on};
+use std::{borrow::Cow, net::Ipv4Addr};
 
 use url::{
     Host, Position, Url, form_urlencoded,
@@ -204,21 +204,19 @@ fn setters_keep_offsets() {
 }
 
 #[test]
-fn async_socket_addrs() {
-    block_on(async {
-        let u = Url::parse("http://127.0.0.1/").unwrap();
-        let addrs = u.socket_addrs(|| None).await.unwrap();
-        assert_eq!(addrs.len(), 1);
-        assert_eq!(addrs[0].to_string(), "127.0.0.1:80");
+async fn async_socket_addrs() {
+    let u = Url::parse("http://127.0.0.1/").unwrap();
+    let addrs = u.socket_addrs(|| None).await.unwrap();
+    assert_eq!(addrs.len(), 1);
+    assert_eq!(addrs[0].to_string(), "127.0.0.1:80");
 
-        let custom_port: u16 = 7000;
-        let u6 = Url::parse("myproto://[::1]/").unwrap();
-        assert!(u6.socket_addrs(|| None).await.is_err());
-        let addrs6 = u6.socket_addrs(|| Some(custom_port)).await.unwrap();
-        assert_eq!(addrs6[0].to_string(), "[::1]:7000");
+    let custom_port: u16 = 7000;
+    let u6 = Url::parse("myproto://[::1]/").unwrap();
+    assert!(u6.socket_addrs(|| None).await.is_err());
+    let addrs6 = u6.socket_addrs(|| Some(custom_port)).await.unwrap();
+    assert_eq!(addrs6[0].to_string(), "[::1]:7000");
 
-        let local = Url::parse("http://localhost:8080/").unwrap();
-        let resolved = local.socket_addrs(|| None).await.unwrap();
-        assert!(resolved.iter().any(|a| a.ip().is_loopback() && a.port() == 8080));
-    });
+    let local = Url::parse("http://localhost:8080/").unwrap();
+    let resolved = local.socket_addrs(|| None).await.unwrap();
+    assert!(resolved.iter().any(|a| a.ip().is_loopback() && a.port() == 8080));
 }

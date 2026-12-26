@@ -37,11 +37,23 @@ jobs:
         if: runner.os != 'Windows'
         run: fero fmt --check
 
-      - name: Check
+      - name: Check (no default features)
+        run: fero check --all-targets --no-default-features -D warnings
+
+      - name: Check (default features)
         run: fero check --all-targets -D warnings
 
-      - name: Test
+      - name: Check (all features)
+        run: fero check --all-targets --all-features -D warnings
+
+      - name: Test (no default features)
+        run: fero test --no-default-features
+
+      - name: Test (default features)
         run: fero test --check -D warnings
+
+      - name: Test (all features)
+        run: fero test --all-features
 
       - name: Check documentation
         run: fero doc --no-deps -D warnings

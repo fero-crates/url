@@ -1,0 +1,38 @@
+//! Demonstrates parsing, resolving, mutating queries, and percent-encoding
+//! with `url`.
+
+use url::{
+    Host, Url,
+    percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode},
+};
+
+fn main() {
+    let base = Url::parse("https://user@Example.COM:8443/api/v1/items?sort=asc#results").unwrap();
+    println!("Parsed URL: {}", base);
+    println!("  scheme:   {}", base.scheme());
+    println!("  username: {}", base.username());
+    println!("  host:     {:?}", base.host());
+    println!("  port:     {:?}", base.port_or_known_default());
+    println!("  path:     {}", base.path());
+    println!("  query:    {:?}", base.query());
+    println!("  fragment: {:?}", base.fragment());
+    assert_eq!(base.host(), Some(Host::Domain("example.com")));
+
+    let mut search = base.join("../search").unwrap();
+    search
+        .query_pairs_mut()
+        .append_pair("q", "fero & url")
+        .append_pair("page", "2");
+    println!("Resolved search URL: {}", search);
+
+    for (key, value) in search.query_pairs() {
+        println!("  param: {} = {}", key, value);
+    }
+
+    let raw = "hello world / 100% ready";
+    let encoded = utf8_percent_encode(raw, NON_ALPHANUMERIC).to_string();
+    let decoded = percent_decode_str(encoded.as_str()).decode_utf8().unwrap();
+    println!("Percent-encoded: {}", encoded);
+    println!("Percent-decoded: {}", decoded);
+    assert_eq!(decoded.as_ref(), raw);
+}
