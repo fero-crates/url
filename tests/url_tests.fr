@@ -3,7 +3,7 @@
 use std::{borrow::Cow, net::Ipv4Addr};
 
 use url::{
-    Host, Position, Url, form_urlencoded,
+    Host, ParseError, Position, Url, form_urlencoded,
     percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode},
 };
 
@@ -219,4 +219,71 @@ async fn async_socket_addrs() {
     let local = Url::parse("http://localhost:8080/").unwrap();
     let resolved = local.socket_addrs(|| None).await.unwrap();
     assert!(resolved.iter().any(|a| a.ip().is_loopback() && a.port() == 8080));
+}
+
+fn joined(base: &str, input: &str) -> String {
+    match Url::parse(base).unwrap().join(input) {
+        Ok(u) => u.to_string(),
+        Err(e) => format!("error: {}", e),
+    }
+}
+
+#[test]
+fn one_slash_after_the_scheme_is_relative() {
+    // (As browsers do: all of these stay on the base's host.)
+    assert_eq!(joined("http://h.example/a/b", "http:/evil.example/x"), "http://h.example/evil.example/x");
+    assert_eq!(joined("http://h.example/a/b", "http:\\x"), "http://h.example/x");
+    assert_eq!(joined("http://h.example/a/b", "http:x"), "http://h.example/a/x");
+    // Another scheme, or two slashes and more: a host.
+    assert_eq!(joined("http://h.example/a/b", "https:/other/x"), "https://other/x");
+    assert_eq!(joined("http://h.example/a/b", "http:///other/x"), "http://other/x");
+    assert_eq!(joined("http://h.example/a/b", "///other/x"), "http://other/x");
+}
+
+#[test]
+fn an_opaque_path_stays_the_path() {
+    for path in ["//e", "x#y", "x?y", "a b ", "/", "ä  "] {
+        let mut u = Url::parse("mailto:x@y?q#f").unwrap();
+        u.set_path(path);
+        let again = Url::parse(u.as_str()).unwrap();
+        assert_eq!(again, u);
+        assert_eq!(again.path(), u.path());
+        assert_eq!((again.query(), again.fragment()), (Some("q"), Some("f")));
+        u.set_query(None);
+        u.set_fragment(None);
+        assert_eq!(Url::parse(u.as_str()).unwrap().path(), u.path());
+    }
+    let mut u = Url::parse("mailto:x@y").unwrap();
+    u.set_path("//e#1");
+    assert_eq!(u.as_str(), "mailto:%2F/e%231");
+    assert_eq!(Url::parse("mailto:x #f").unwrap().as_str(), "mailto:x%20#f");
+}
+
+#[test]
+fn windows_drives_in_file_urls() {
+    let base = "file:///C:/dir/f";
+    assert_eq!(joined(base, "/x"), "file:///C:/x");
+    assert_eq!(joined(base, "x"), "file:///C:/dir/x");
+    assert_eq!(joined(base, "../../.."), "file:///C:/");
+    assert_eq!(joined(base, "D|/x"), "file:///D:/x");
+    assert_eq!(joined(base, "/D:/x"), "file:///D:/x");
+    assert_eq!(joined(base, "//h/x"), "file://h/x");
+    assert_eq!(joined("file:///C:", "y"), "file:///C:/y");
+    assert_eq!(joined("file:///dir/f", "/x"), "file:///x");
+    assert_eq!(Url::parse("file://C:/x").unwrap().as_str(), "file:///C:/x");
+    assert_eq!(Url::parse("file:c|/x").unwrap().as_str(), "file:///c:/x");
+    assert_eq!(Url::parse("file:///a/c|/x").unwrap().as_str(), "file:///a/c|/x");
+    assert_eq!(Url::parse("http://h/c|/../x").unwrap().as_str(), "http://h/x");
+}
+
+#[test]
+fn small_rules_of_the_standard() {
+    assert_eq!(Url::parse("http://h/a^b").unwrap().path(), "/a%5Eb");
+    for s in ["foo://@", "foo://:", "foo://@/x", "foo://:/x"] {
+        assert_eq!(Url::parse(s), Err(ParseError::EmptyHost));
+    }
+    assert_eq!(Url::parse("foo:///x").unwrap().host_str(), Some(""));
+    let mut u = Url::parse("file://h/x").unwrap();
+    u.set_host(Some("localhost")).unwrap();
+    assert_eq!(u.as_str(), "file:///x");
 }

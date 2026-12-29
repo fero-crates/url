@@ -361,7 +361,9 @@ enum HostInternal {
 const FRAGMENT_SET: AsciiSet = CONTROLS.add(b' ').add(b'"').add(b'<').add(b'>').add(b'`');
 const QUERY_SET: AsciiSet = CONTROLS.add(b' ').add(b'"').add(b'#').add(b'<').add(b'>');
 const SPECIAL_QUERY_SET: AsciiSet = QUERY_SET.add(b'\'');
-const PATH_SET: AsciiSet = QUERY_SET.add(b'?').add(b'`').add(b'{').add(b'}');
+const PATH_SET: AsciiSet = QUERY_SET.add(b'?').add(b'^').add(b'`').add(b'{').add(b'}');
+// For set_path: the parser ends an opaque path at '?' and '#'.
+const OPAQUE_PATH_SET: AsciiSet = CONTROLS.add(b'?').add(b'#');
 const USERINFO_SET: AsciiSet = PATH_SET
     .add(b'/')
     .add(b':')
@@ -371,7 +373,6 @@ const USERINFO_SET: AsciiSet = PATH_SET
     .add(b'[')
     .add(b'\\')
     .add(b']')
-    .add(b'^')
     .add(b'|');
 
 fn is_special(scheme: &str) -> bool {
@@ -1162,7 +1163,9 @@ impl Url {
     ///
     /// The characters that cannot be in a path are percent-encoded, `.` and
     /// `..` segments are resolved, and a special URL's path gets a leading
-    /// `/`.
+    /// `/`. In a URL that cannot be a base (`mailto:`) a leading `/`, `?`, `#`
+    /// and spaces at the end are encoded too: the text is the path, also when
+    /// the URL is parsed again.
     ///
     /// # Panics
     ///
@@ -1191,7 +1194,15 @@ impl Url {
         };
         self.start_path();
         if self.opaque {
-            encode_into(&mut self.serialization, path.as_bytes(), CONTROLS);
+            let text = path.trim_end_matches(' ');
+            let rest = text.strip_prefix('/').unwrap_or(text);
+            if rest.len() < text.len() {
+                self.serialization.push_str("%2F");
+            }
+            encode_into(&mut self.serialization, rest.as_bytes(), OPAQUE_PATH_SET);
+            for _ in text.len()..path.len() {
+                self.serialization.push_str("%20");
+            }
         } else {
             let special = self.is_special();
             let p = if path.starts_with('/') || (special && path.starts_with('\\')) {
@@ -1407,6 +1418,10 @@ impl Url {
                 } else {
                     write_host(&mut text, h, special)?
                 };
+                // (As the parser does.)
+                if self.scheme() == "file" && text == "localhost" {
+                    text.clear();
+                }
                 self.set_host_text(text.as_str(), kind)?;
             }
         }
@@ -2226,12 +2241,13 @@ fn parse_clean(s: &str, base: Option<&Url>) -> Result<Url, ParseError> {
             let mut u = new_url(&s[0..i], s.len() + 2);
             let special = u.is_special();
             match base {
-                // "http:foo" against an http base is relative.
+                // "http:foo" and "http:/foo" against an http base are
+                // relative.
                 Some(b)
                     if special
                         && u.scheme() != "file"
                         && b.scheme() == u.scheme()
-                        && !(!rest.is_empty() && is_slash(rest.as_bytes()[0], true)) =>
+                        && !starts_with_two_slashes(rest, true) =>
                 {
                     relative(b, rest)?
                 }
@@ -2276,8 +2292,17 @@ fn absolute(u: &mut Url, rest: &str, base: Option<&Url>) -> Result<(), ParseErro
     } else {
         // An opaque path.
         u.opaque = true;
-        let (p, q, f) = split_qf(rest);
+        let (mut p, q, f) = split_qf(rest);
+        // (A space before the query or fragment would be at the end without
+        // them.)
+        let space = p.ends_with(' ') && (q.is_some() || f.is_some());
+        if space {
+            p = &p[..p.len() - 1];
+        }
         encode_into(&mut u.serialization, p.as_bytes(), CONTROLS);
+        if space {
+            u.serialization.push_str("%20");
+        }
         push_qf(u, q, f);
     }
     Ok(())
@@ -2329,14 +2354,14 @@ fn parse_authority<'a>(u: &mut Url, s: &'a str, special: bool) -> Result<&'a str
         }
         None => auth,
     };
-    let has_credentials = u.serialization.len() > start;
     u.host_start = u.serialization.len() as u32;
     let (host, port) = split_port(hostport)?;
     if host.is_empty() {
         if special {
             return Err(ParseError::EmptyHost);
         }
-        if has_credentials || port.is_some() {
+        // (Nothing at all: no "@" and no ":".)
+        if !auth.is_empty() {
             return Err(ParseError::EmptyHost);
         }
         u.host = HostInternal::Domain;
@@ -2644,8 +2669,14 @@ fn push_path(u: &mut Url, p: &str, special: bool) {
                     u.serialization.push('/');
                 }
             } else {
+                let first = u.serialization.len() == start;
                 u.serialization.push('/');
-                encode_into(&mut u.serialization, seg.as_bytes(), set);
+                if first && is_drive(seg) && u.scheme() == "file" {
+                    u.serialization.push_str(&seg[0..1]);
+                    u.serialization.push(':');
+                } else {
+                    encode_into(&mut u.serialization, seg.as_bytes(), set);
+                }
             }
             if end {
                 break;
@@ -2656,9 +2687,28 @@ fn push_path(u: &mut Url, p: &str, special: bool) {
     }
 }
 
-// Removes the last segment (with its '/') of the path starting at start.
+// Whether a segment is a Windows drive letter ("C:", or "C|" as it was once
+// written).
+fn is_drive(seg: &str) -> bool {
+    let b = seg.as_bytes();
+    b.len() == 2 && b[0].is_ascii_alphabetic() && (b[1] == b':' || b[1] == b'|')
+}
+
+// Whether the first segment of s is a Windows drive letter.
+fn starts_with_drive(s: &str) -> bool {
+    let end = s
+        .find(|c: char| matches!(c, '/' | '\\' | '?' | '#'))
+        .unwrap_or_else(|| s.len());
+    is_drive(&s[0..end])
+}
+
+// Removes the last segment (with its '/') of the path starting at start (but
+// not the drive of a file: URL).
 fn pop_segment(u: &mut Url, start: usize) {
     if u.serialization.len() > start {
+        if is_drive(&u.serialization[start + 1..]) && u.scheme() == "file" {
+            return;
+        }
         let i = rfind_byte(&u.serialization[start..], b'/').unwrap_or(0);
         u.serialization.truncate(start + i);
     }
@@ -2707,7 +2757,11 @@ fn relative(base: &Url, s: &str) -> Result<Url, ParseError> {
     let special = base.is_special();
     if starts_with_two_slashes(s, special) {
         let mut u = new_url(base.scheme(), base.scheme_end as usize + s.len() + 2);
-        let tail = parse_authority(&mut u, &s[2..], special)?;
+        let mut rest = &s[2..];
+        while special && !rest.is_empty() && is_slash(rest.as_bytes()[0], true) {
+            rest = &rest[1..];
+        }
+        let tail = parse_authority(&mut u, rest, special)?;
         parse_path_query_fragment(&mut u, tail);
         return Ok(u);
     }
@@ -2749,6 +2803,13 @@ fn parse_file(u: &mut Url, s: &str, base: Option<&Url>) -> Result<(), ParseError
     u.host = HostInternal::Domain;
     if starts_with_two_slashes(s, true) {
         let rest = &s[2..];
+        if starts_with_drive(rest) {
+            // "file://C:/x": a drive, not a host.
+            u.host_end = u.serialization.len() as u32;
+            u.path_start = u.host_end;
+            parse_path_query_fragment(u, rest);
+            return Ok(());
+        }
         let b = rest.as_bytes();
         let mut end = 0;
         while end < b.len() && !(is_slash(b[end], true) || b[end] == b'?' || b[end] == b'#') {
@@ -2785,13 +2846,24 @@ fn parse_file(u: &mut Url, s: &str, base: Option<&Url>) -> Result<(), ParseError
                     push_fragment(u, &s[1..]);
                 }
             } else if is_slash(c[0], true) {
+                // An absolute path is one on the base's drive.
+                let drive = b.path().get(1..3).unwrap_or("");
+                if starts_with_drive(b.path().get(1..).unwrap_or(""))
+                    && drive.ends_with(':')
+                    && !starts_with_drive(&s[1..])
+                {
+                    u.serialization.push('/');
+                    u.serialization.push_str(drive);
+                }
                 parse_path_query_fragment(u, s);
             } else if c[0] == b'?' {
                 u.serialization.push_str(b.path());
                 let (_, q, f) = split_qf(s);
                 push_qf(u, q, f);
             } else {
-                push_base_dir(u, b);
+                if !starts_with_drive(s) {
+                    push_base_dir(u, b);
+                }
                 let (p, q, f) = split_qf(s);
                 push_path(u, p, true);
                 u.finish_path(true);
